@@ -37,11 +37,11 @@ So setzen Projekte die Marke ein. Die Werte stehen in [`tokens/firestrike.json`]
 
 ## Schrift
 
-| Rolle | Web | Windows und Avalonia |
-|---|---|---|
-| Serif: Überschriften, Seitentitel | Iowan Old Style, Palatino Linotype, Palatino, Book Antiqua, Georgia | Palatino Linotype, Book Antiqua, Georgia |
-| Sans: Fließtext, Bedienung | system-ui, Segoe UI, Roboto, Helvetica Neue, Arial | Segoe UI Variable Text, Segoe UI |
-| Mono: Quelltext | ui-monospace, SF Mono, Cascadia Mono, Menlo, Consolas | Cascadia Mono, Consolas |
+| Rolle | Web | Windows und Avalonia | Android |
+|---|---|---|---|
+| Serif: Überschriften, Seitentitel | Iowan Old Style, Palatino Linotype, Palatino, Book Antiqua, Georgia | Palatino Linotype, Book Antiqua, Georgia | serif |
+| Sans: Fließtext, Bedienung | system-ui, Segoe UI, Roboto, Helvetica Neue, Arial | Segoe UI Variable Text, Segoe UI | sans-serif |
+| Mono: Quelltext | ui-monospace, SF Mono, Cascadia Mono, Menlo, Consolas | Cascadia Mono, Consolas | monospace |
 
 Überschriften in Serif, Stärke 600, Zeilenhöhe 1,2, Farbe Stahl tief. Fließtext in Sans, Zeilenhöhe 1,65. Schriftgrößen, Abstände und Zeilenhöhen stehen mit ihren Namen je Plattform in [masse.md](masse.md).
 
@@ -56,6 +56,7 @@ So setzen Projekte die Marke ein. Die Werte stehen in [`tokens/firestrike.json`]
 | `logos/firestrike-symbol.svg` | Symbol: Favicon, App-Symbol, Profilbild |
 
 - Als Rasterbild liegt das Symbol unter `exporte/raster/`: `favicon.ico` und `favicon-32.png` für Browser, `site-icon-512.png` als Website-Icon in WordPress, `apple-touch-icon-180.png`, `profilbild-400.png`, `app.ico` für Windows-Programme und unter `msix/` die Kachelgrößen für MSIX-Pakete. Auf breiten Flächen (Wide310x150, SplashScreen) steht das Symbol mittig auf durchsichtigem Grund. Die Taskleistengrößen (`Square44x44Logo.targetsize-…`) gibt es zusätzlich als `…_altform-unplated`: Daran erkennt Windows, dass das Symbol ohne Platte gedacht ist, und zeigt es in Taskleiste und Startmenü in voller Größe statt auf einer Platte in der Hintergrundfarbe des Manifests.
+- Für Android liegt das Symbol als adaptives Startsymbol unter `exporte/android/symbol/`: Fläche Stahl als Grund, die Zeichnung als Vordergrund und eine einfarbige Fassung, die Android 13 im Farbschema des Geräts tönt. Die Maske des Geräts gibt die Form vor (rund, eckig, Tropfen), die Zeichnung bleibt bei jeder Maske ganz sichtbar.
 - „light“ und „dark“ im Dateinamen meinen das Thema, für das die Datei gedacht ist. Eine Anwendung kann den Namen so aus dem Thema bilden, etwa `firestrike-logo-%(theme)s.svg`.
 - Nicht verzerren, nicht drehen, nicht umfärben. Keine Schatten, Konturen oder Verläufe.
 - Startwerte, Änderungen per Issue: Freiraum rundum mindestens ein Viertel der Logohöhe. Kleinste Größe 120 px Breite für das Logo, 16 px für das Symbol.

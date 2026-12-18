@@ -7,7 +7,8 @@
         prüft Tokens, Kontraste, erzeugte Dateien, SVGs und den Abgleich
     python3 werkzeuge/marke.py abgleichen DATEI [--format FORMAT] [--streng]
         vergleicht die Kopie eines Projekts mit den Tokens. FORMAT ist css,
-        scss, avalonia, winui oder wordpress, ohne --format gilt die Endung.
+        scss, avalonia, winui, wordpress oder android, ohne --format gilt die
+        Endung.
         Exit-Code 0: passt, 1: Abweichung, 2: Aufruf oder Datei unbrauchbar.
     python3 werkzeuge/marke.py raster
         erzeugt die Rasterbilder unter exporte/raster neu; braucht rsvg-convert
@@ -110,6 +111,10 @@ def laden() -> dict:
         for r in (p["vorne"], *hinten):
             if r not in rollen:
                 fehler.append(f"Paar mit unbekannter Rolle {r!r}")
+    for k, v in daten["schrift"].items():
+        for plattform in ("css", "xaml", "android"):
+            if not isinstance(v.get(plattform), str) or not v[plattform].strip():
+                fehler.append(f"schrift.{k}: {plattform} fehlt")
     fehler += masse_pruefen(daten)
     fehler += winui_pruefen(daten, rollen)
     if fehler:
@@ -605,6 +610,197 @@ def winui(daten: dict) -> str:
     return "\n".join(z) + "\n"
 
 
+# --- Android --------------------------------------------------------------------
+
+ANDROID_WERTE = "exporte/android/values/firestrike.xml"
+ANDROID_SYMBOL = "exporte/android/symbol"
+ANDROID_NS = "http://schemas.android.com/apk/res/android"
+# Adaptive Symbole sind 108 dp groß, die Maske des Geräts zeigt davon höchstens die mittleren 72 dp. Die 64er-Fläche
+# des Symbols wird auf diese 72 dp gebracht, so steht die Zeichnung im selben Verhältnis wie im Favicon. Sie bleibt
+# dabei im Kreis mit 33 dp Radius, den jede Maske zeigt (tests/werkzeug/test_android_symbol.py).
+ANDROID_SYMBOL_SEITE = 72
+
+
+def android_name(schluessel: str) -> str:
+    """Ressourcenname: nur a-z, 0-9 und Unterstrich. groesse-sehr-gross -> fs_groesse_sehr_gross"""
+    return "fs_" + schluessel.replace("-", "_")
+
+
+def android_farbname(rolle: str, thema: str) -> str:
+    return android_name(f"{thema}-{rolle}")
+
+
+def android_werte(daten: dict) -> str:
+    form, satz = daten["form"], daten["satz"]
+    z = ['<?xml version="1.0" encoding="utf-8"?>', "<!--", *(f"  {s}" for s in kopf(daten)),
+         "  Gehört nach app/src/main/res/values/. Farben heißen nach Thema und Rolle (fs_hell_glut,",
+         "  fs_dunkel_glut), nie nach dem Farbton. Die App wählt das Thema selbst und nimmt dann nur",
+         "  die Farben dieses Themas; Material-Farben aus dem Hintergrundbild ersetzen sie nicht.",
+         "-->",
+         "<resources>"]
+    for t, titel in (("hell", "Hell"), ("dunkel", "Dunkel")):
+        z.append(f"    <!-- {titel} -->")
+        for f in daten["farben"]:
+            w = f[t]
+            wert = f"@color/{android_farbname(w[1:], t)}" if w.startswith("=") else w
+            z += [f"    <!-- {f['zweck']} -->",
+                  f'    <color name="{android_farbname(f["rolle"], t)}">{wert}</color>']
+    z += ["", "    <!-- Kanten bleiben Kanten. Tastaturfokus: durchgezogen, mit Abstand. -->",
+          f'    <dimen name="{android_name("radius")}">{ohne_px(form["radius"])}dp</dimen>',
+          f'    <dimen name="{android_name("fokus-staerke")}">{ohne_px(form["fokus-staerke"])}dp</dimen>',
+          f'    <dimen name="{android_name("fokus-abstand")}">{ohne_px(form["fokus-abstand"])}dp</dimen>',
+          "    <!-- Nur Systemschriften, es wird nichts ausgeliefert. -->"]
+    z += [f'    <string name="{android_name("schrift-" + k)}" translatable="false">{v["android"]}</string>'
+          for k, v in daten["schrift"].items()]
+    z += ["    <!-- Schriftgrößen in sp und Abstände in dp, Zahlen wie die Pixel der Apps (1rem = 16). -->"]
+    z += [f'    <dimen name="{android_name("groesse-" + s["rolle"])}">{px(s["wert"])}sp</dimen>'
+          for s in daten["groessen"]["stufen"]]
+    z += [f'    <dimen name="{android_name("abstand-" + a["stufe"])}">{px(a["wert"])}dp</dimen>'
+          for a in daten["abstaende"]]
+    z.append("    <!-- Zeilenhöhen als Faktor der Schriftgröße, Stärke der Überschriften. -->")
+    for k, v in satz.items():
+        if k.startswith("staerke-"):
+            z.append(f'    <integer name="{android_name(k)}">{v}</integer>')
+        else:
+            z.append(f'    <item name="{android_name(k)}" type="dimen" format="float">{v}</item>')
+    z.append("</resources>")
+    return "\n".join(z) + "\n"
+
+
+def svg_zahl(wert: str, quelle: str, was: str) -> Decimal:
+    if not re.fullmatch(r"-?\d+(?:\.\d+)?", wert or ""):
+        raise SystemExit(f"{quelle}: {was} = {wert!r}, der Android-Export kennt nur einfache Zahlen")
+    return Decimal(wert)
+
+
+def symbol_lesen(quelle: str) -> tuple[str, list[tuple[Decimal, Decimal, Decimal, list[dict]]]]:
+    """Liest das Symbol so weit, wie der Android-Export es versteht: eine Fläche (rect über die ganze viewBox) und
+    Gruppen aus translate() und scale() mit Pfaden. Alles andere bricht ab, damit eine Änderung am Symbol nicht still
+    verloren geht. Liefert die Farbe der Fläche und je Gruppe (dx, dy, Faktor, Pfade)."""
+    text = (WURZEL / quelle).read_text(encoding="utf-8")
+    parser = expat.ParserCreate()
+    stapel: list[str] = []
+    flaeche: list[str] = []
+    gruppen: list[tuple[Decimal, Decimal, Decimal, list[dict]]] = []
+    box: list[str] = []
+    pfad_attr = {"d", "fill", "stroke", "stroke-width", "stroke-linejoin", "stroke-linecap", "opacity"}
+
+    def abbruch(was: str) -> None:
+        raise SystemExit(f"{quelle}: {was}; der Android-Export ({ANDROID_SYMBOL}) kennt das nicht, "
+                         "bitte werkzeuge/marke.py erweitern")
+
+    def anfang(name: str, attrs: dict) -> None:
+        eltern = stapel[-1] if stapel else None
+        stapel.append(name)
+        if name == "svg" and eltern is None:
+            box.append(attrs.get("viewBox", ""))
+        elif name == "rect" and eltern == "svg" and not gruppen:
+            seite = box[0].split()[2:] if box else []
+            if [attrs.get("width"), attrs.get("height")] != seite or attrs.get("x", "0") != "0" \
+                    or attrs.get("y", "0") != "0" or not FARBE.fullmatch(attrs.get("fill", "")):
+                abbruch("die Fläche muss die ganze viewBox in einer Farbe füllen")
+            flaeche.append(attrs["fill"].upper())
+        elif name == "g" and eltern == "svg":
+            m = re.fullmatch(r"\s*translate\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\)\s*scale\(\s*([\d.]+)\s*\)\s*",
+                             attrs.get("transform", ""))
+            if not m or set(attrs) != {"transform"}:
+                abbruch(f"Gruppe mit {attrs!r}, erwartet nur transform=\"translate(x,y) scale(s)\"")
+            gruppen.append((*(svg_zahl(x, quelle, "transform") for x in m.groups()), []))
+        elif name == "path" and eltern == "g":
+            if set(attrs) - pfad_attr:
+                abbruch(f"Pfad mit {sorted(set(attrs) - pfad_attr)}")
+            gruppen[-1][3].append(dict(attrs))
+        else:
+            abbruch(f"<{name}> in <{eltern}>")
+
+    def ende(_name: str) -> None:
+        stapel.pop()
+
+    def verbieten(*_args) -> None:
+        abbruch("DOCTYPE oder ENTITY")
+
+    parser.StartDoctypeDeclHandler = verbieten
+    parser.EntityDeclHandler = verbieten
+    parser.StartElementHandler = anfang
+    parser.EndElementHandler = ende
+    try:
+        parser.Parse(text.encode("utf-8"), True)
+    except expat.ExpatError as fehler:
+        raise SystemExit(f"{quelle}: kein gültiges SVG: {fehler}") from None
+    if box[:1] != ["0 0 64 64"] or len(flaeche) != 1 or not gruppen:
+        abbruch("erwartet viewBox 0 0 64 64, genau eine Fläche und mindestens eine Gruppe")
+    return flaeche[0], gruppen
+
+
+def android_pfad(p: dict, einfarbig: bool, quelle: str) -> list[str]:
+    z = [f'        <path android:pathData="{p["d"]}"']
+    fuellung, strich = p.get("fill", "#000000"), p.get("stroke", "none")
+    for farbe, attr in ((fuellung, "fillColor"), (strich, "strokeColor")):
+        if farbe == "none":
+            continue
+        if not FARBE.fullmatch(farbe):
+            raise SystemExit(f"{quelle}: Farbe {farbe!r} im Symbol, erwartet #RRGGBB")
+        z.append(f'            android:{attr}="{"#FFFFFF" if einfarbig else farbe.upper()}"')
+    if strich != "none":
+        z.append(f'            android:strokeWidth="{svg_zahl(p.get("stroke-width", "1"), quelle, "stroke-width")}"')
+        for svg, attr in (("stroke-linejoin", "strokeLineJoin"), ("stroke-linecap", "strokeLineCap")):
+            if svg in p:
+                if p[svg] not in ("round", "miter", "bevel", "butt", "square"):
+                    raise SystemExit(f"{quelle}: {svg} = {p[svg]!r}")
+                z.append(f'            android:{attr}="{p[svg]}"')
+    if "opacity" in p:
+        deckkraft = svg_zahl(p["opacity"], quelle, "opacity")
+        z += [f'            android:fillAlpha="{deckkraft}"', f'            android:strokeAlpha="{deckkraft}"']
+    z[-1] += " />"
+    return z
+
+
+def android_vektor(kommentar: str, innen: list[str]) -> str:
+    return "\n".join(['<?xml version="1.0" encoding="utf-8"?>', "<!--", f"  {kommentar}", "-->",
+                      f'<vector xmlns:android="{ANDROID_NS}"',
+                      '    android:width="108dp"', '    android:height="108dp"',
+                      '    android:viewportWidth="108"', '    android:viewportHeight="108">',
+                      *innen, "</vector>"]) + "\n"
+
+
+def android_symbol(daten: dict) -> dict[str, str]:
+    """Adaptives Startsymbol für Android ab 8.0 aus logos/firestrike-symbol.svg: Grund, Vordergrund und die
+    einfarbige Fassung für Symbole im Farbschema des Geräts (Android 13)."""
+    grund, gruppen = symbol_lesen(SYMBOL)
+    faktor = Decimal(ANDROID_SYMBOL_SEITE) / 64
+    rand = (Decimal(108) - ANDROID_SYMBOL_SEITE) / 2
+    herkunft = (f"Erzeugt aus {SYMBOL} von werkzeuge/marke.py, nicht von Hand ändern.\n"
+                f"  Marke, nicht MIT: siehe MARKE.md in {REPO}")
+
+    def vordergrund(einfarbig: bool) -> str:
+        innen = [f'    <group android:translateX="{dezimal(rand)}" android:translateY="{dezimal(rand)}"',
+                 f'        android:scaleX="{dezimal(faktor)}" android:scaleY="{dezimal(faktor)}">']
+        for dx, dy, s, pfade in gruppen:
+            innen += [f'      <group android:translateX="{dezimal(dx)}" android:translateY="{dezimal(dy)}"',
+                      f'          android:scaleX="{dezimal(s)}" android:scaleY="{dezimal(s)}">']
+            for p in pfade:
+                innen += android_pfad(p, einfarbig, SYMBOL)
+            innen.append("      </group>")
+        innen.append("    </group>")
+        return android_vektor(herkunft, innen)
+
+    adaptiv = "\n".join(['<?xml version="1.0" encoding="utf-8"?>', "<!--", f"  {herkunft}",
+                         '  Im Manifest: android:icon="@mipmap/fs_symbol" und android:roundIcon="@mipmap/fs_symbol".',
+                         "-->",
+                         f'<adaptive-icon xmlns:android="{ANDROID_NS}">',
+                         '    <background android:drawable="@drawable/fs_symbol_grund" />',
+                         '    <foreground android:drawable="@drawable/fs_symbol_vordergrund" />',
+                         '    <monochrome android:drawable="@drawable/fs_symbol_einfarbig" />',
+                         "</adaptive-icon>"]) + "\n"
+    return {
+        f"{ANDROID_SYMBOL}/drawable/fs_symbol_grund.xml": android_vektor(herkunft, [
+            f'    <path android:pathData="M0,0h108v108h-108z" android:fillColor="{grund}" />']),
+        f"{ANDROID_SYMBOL}/drawable/fs_symbol_vordergrund.xml": vordergrund(False),
+        f"{ANDROID_SYMBOL}/drawable/fs_symbol_einfarbig.xml": vordergrund(True),
+        f"{ANDROID_SYMBOL}/mipmap-anydpi-v26/fs_symbol.xml": adaptiv,
+    }
+
+
 # --- Anmeldeseite, Logos, Doku --------------------------------------------------
 
 
@@ -727,6 +923,7 @@ def erzeugte(daten: dict, fehlend: list[str] | None = None) -> dict[str, str]:
         "exporte/wordpress/farben.css": wp_css,
         "exporte/avalonia/Firestrike.axaml": avalonia(daten),
         "exporte/winui/Firestrike.xaml": winui(daten),
+        ANDROID_WERTE: android_werte(daten),
         "exporte/anmeldeseite.css": anmeldeseite(daten),
         "docs/farbtafel.svg": farbtafel(daten),
         "docs/kontraste.md": kontraste_md(daten),
@@ -740,14 +937,24 @@ def erzeugte(daten: dict, fehlend: list[str] | None = None) -> dict[str, str]:
             fehlend.append(meldung)
             continue
         dateien[ziel] = einfarbig(daten, quelle, rolle, thema)
+    if (WURZEL / SYMBOL).is_file():
+        dateien.update(android_symbol(daten))
+    else:
+        meldung = f"fehlt: {SYMBOL}, die Quelle des Android-Symbols"
+        if fehlend is None:
+            raise SystemExit(meldung)
+        fehlend.append(meldung)
     return dateien
 
 
 # --- Abgleich -------------------------------------------------------------------
 
 ALTE_GLUT = re.compile(r"#(?:AB5019|D9713C)\b", re.I)
-ENDUNGEN = {".css": "css", ".scss": "scss", ".axaml": "avalonia", ".xaml": "winui", ".json": "wordpress"}
-FORMATE = ("css", "scss", "avalonia", "winui", "wordpress")
+ENDUNGEN = {".css": "css", ".scss": "scss", ".axaml": "avalonia", ".xaml": "winui", ".json": "wordpress",
+            ".xml": "android"}
+FORMATE = ("css", "scss", "avalonia", "winui", "wordpress", "android")
+# Formate, in denen #AARRGGBB die Deckkraft vorne trägt und eine Länge ohne Einheit Pixel sind.
+DECKKRAFT_VORNE = ("avalonia", "winui", "android")
 XAML_FORMATE = ("avalonia", "winui")
 XAML_NS = "http://schemas.microsoft.com/winfx/2006/xaml"
 GROESSTE_DATEI = 2 * 1024 * 1024
@@ -1035,12 +1242,13 @@ def scss_lesen(daten: dict, text: str) -> Gelesen:
     return eintraege, unbekannt, unlesbar
 
 
-def xaml_elemente(text: str) -> list[dict]:
-    """Liest XAML ohne DTD und Entitäten. Jedes Element mit Schlüssel, Thema, Zeile und Text."""
+def xaml_elemente(text: str, was: str = "XAML") -> list[dict]:
+    """Liest XAML (oder Android-Ressourcen) ohne DTD und Entitäten. Jedes Element mit Schlüssel, Thema, Zeile und
+    Text."""
     parser = expat.ParserCreate(namespace_separator="|")
 
     def verbieten(*_args) -> None:
-        raise Unbrauchbar("DOCTYPE und ENTITY sind in XAML nicht erlaubt")
+        raise Unbrauchbar(f"DOCTYPE und ENTITY sind in {was} nicht erlaubt")
 
     parser.StartDoctypeDeclHandler = verbieten
     parser.EntityDeclHandler = verbieten
@@ -1248,8 +1456,51 @@ def wordpress_lesen(daten: dict, text: str) -> Gelesen:
     return eintraege, unbekannt, []
 
 
+def android_lesen(daten: dict, text: str) -> Gelesen:
+    """Android-Ressourcen (res/values): <color name="fs_hell_glut">, Verweise wie @color/fs_hell_glut, dazu dimen,
+    integer, string und <item type="dimen">. Der Ressourcentyp muss passen, sonst fehlte die Ressource zur Laufzeit
+    unter dem Namen, unter dem die App sie sucht."""
+    farben = {android_farbname(f["rolle"], t): (f["rolle"], t) for t in THEMEN for f in daten["farben"]}
+    werte = {android_name(k): (k, "dimen") for k in ("radius", "fokus-staerke", "fokus-abstand")}
+    werte.update({android_name(f"schrift-{k}"): (f"schrift-{k}", "string") for k in daten["schrift"]})
+    werte.update({android_name(f"groesse-{s['rolle']}"): (f"groesse-{s['rolle']}", "dimen")
+                  for s in daten["groessen"]["stufen"]})
+    werte.update({android_name(f"abstand-{a['stufe']}"): (f"abstand-{a['stufe']}", "dimen")
+                  for a in daten["abstaende"]})
+    werte.update({android_name(k): (k, "integer" if k.startswith("staerke-") else "dimen") for k in daten["satz"]})
+    eintraege, unbekannt, unlesbar = [], [], []
+    elemente = xaml_elemente(text, "Android-Ressourcen")
+    if not elemente or elemente[0]["lokal"] != "resources":
+        raise Unbrauchbar("Android-Ressourcen brauchen <resources> als Wurzel")
+    for e in elemente[1:]:
+        name = e["attrs"].get("name")
+        if not name or not name.startswith("fs_"):
+            continue
+        typ = e["attrs"].get("type", "") if e["lokal"] == "item" else e["lokal"]
+        wert = e["text"]
+        if typ == "string" and len(wert) >= 2 and wert[0] == wert[-1] == '"':
+            wert = wert[1:-1]
+        if name in farben:
+            soll_typ, (rolle, thema) = "color", farben[name]
+        elif name in werte:
+            (schluessel, soll_typ), rolle, thema = werte[name], "", ""
+        else:
+            unbekannt.append((name, e["zeile"]))
+            continue
+        if typ != soll_typ:
+            unlesbar.append((name, e["zeile"], f"Typ {typ or '?'}, erwartet {soll_typ}"))
+            continue
+        if rolle:
+            ref = re.fullmatch(r"@color/(fs_\w+)", wert)
+            verweis = farben.get(ref.group(1)) if ref else None
+            eintraege.append(Eintrag(rolle, thema, wert, e["zeile"], verweis))
+        else:
+            eintraege.append(Eintrag(schluessel, "", wert, e["zeile"]))
+    return eintraege, unbekannt, unlesbar
+
+
 LESER = {"css": css_lesen, "scss": scss_lesen, "avalonia": avalonia_lesen, "winui": winui_lesen,
-         "wordpress": wordpress_lesen}
+         "wordpress": wordpress_lesen, "android": android_lesen}
 
 
 def soll_werte(daten: dict, fmt: str) -> dict[str, tuple[str, str]]:
@@ -1257,6 +1508,13 @@ def soll_werte(daten: dict, fmt: str) -> dict[str, tuple[str, str]]:
     xaml = fmt in XAML_FORMATE
     form, satz = daten["form"], daten["satz"]
     w: dict[str, tuple[str, str]] = {}
+    if fmt == "android":
+        w.update({k: (ohne_px(form[k]) + "dp", "laenge") for k in ("radius", "fokus-staerke", "fokus-abstand")})
+        w.update({f"schrift-{k}": (v["android"], "schrift") for k, v in daten["schrift"].items()})
+        w.update({f"groesse-{s['rolle']}": (px(s["wert"]) + "sp", "laenge") for s in daten["groessen"]["stufen"]})
+        w.update({f"abstand-{a['stufe']}": (px(a["wert"]) + "dp", "laenge") for a in daten["abstaende"]})
+        w.update({k: (v, "staerke" if k.startswith("staerke-") else "zahl") for k, v in satz.items()})
+        return w
     if fmt != "wordpress":
         w.update({k: (form[k], "laenge") for k in ("radius", "fokus-staerke", "fokus-abstand")})
     w.update({f"schrift-{k}": (v["xaml" if xaml else "css"], "schrift") for k, v in daten["schrift"].items()})
@@ -1357,6 +1615,7 @@ def abgleich(daten: dict, pfad: Path, fmt: str | None) -> tuple[str, list[Befund
     except (OSError, UnicodeDecodeError) as fehler:
         raise Unbrauchbar(f"nicht lesbar: {fehler}") from None
     xaml = fmt in XAML_FORMATE
+    vorne = fmt in DECKKRAFT_VORNE
     eintraege, unbekannt, unlesbar = LESER[fmt](daten, text)
     if not [e for e in eintraege if e.name != "fluessig"]:   # fluessig liest theme.json immer mit
         raise Unbrauchbar(f"keine Werte der Marke gefunden; ist das die Kopie, und stimmt das Format {fmt}?")
@@ -1386,13 +1645,13 @@ def abgleich(daten: dict, pfad: Path, fmt: str | None) -> tuple[str, list[Befund
         wo = f" (Zeile {e.zeile})" if e.zeile else ""
         if e.thema:
             soll, ist = wert[e.thema][e.name], aufloesen(e)
-            if farbe_normal(ist, xaml) != soll:
+            if farbe_normal(ist, vorne) != soll:
                 zusatz = f" = {ist}" if e.verweis else ""
                 befunde.append(Befund("abweichung", e.name, e.thema,
                                       f"Abweichung: {e.name}, {e.thema}: Soll {soll}, Ist {e.ist}{zusatz}{wo}"))
         elif e.name in soll_w:
             soll, art = soll_w[e.name]
-            if not gleich(soll, e.ist, art, xaml):
+            if not gleich(soll, e.ist, art, vorne):
                 befunde.append(Befund("abweichung", e.name, "",
                                       f"Abweichung: {e.name}: Soll {soll}, Ist {e.ist}{wo}"))
     da = {(e.name, e.thema) for e in eintraege}
@@ -1461,7 +1720,7 @@ def abgleichen(argv: list[str]) -> int:
         prog="marke.py abgleichen",
         description="Vergleicht die Kopie eines Projekts mit den Tokens. Liest die Datei nur.")
     parser.add_argument("datei", type=Path)
-    parser.add_argument("--format", choices=FORMATE, help="sonst gilt die Endung (.css, .scss, .axaml, .xaml, .json)")
+    parser.add_argument("--format", choices=FORMATE, help="sonst gilt die Endung (.css, .scss, .axaml, .xaml, .json, .xml)")
     parser.add_argument("--streng", action="store_true", help="fehlende Rollen und Werte sind Fehler")
     args = parser.parse_args(argv)
     daten = laden()
@@ -1895,6 +2154,7 @@ EIGENE_EXPORTE = {
     "exporte/_firestrike.scss": True,
     "exporte/avalonia/Firestrike.axaml": True,
     "exporte/winui/Firestrike.xaml": True,
+    ANDROID_WERTE: True,
     "exporte/wordpress/firestrike.json": True,
     "exporte/anmeldeseite.css": True,
     "exporte/wordpress/farben.css": False,
