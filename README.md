@@ -29,6 +29,8 @@ Feuerstein schlägt auf Stahl, ein Funke springt. Daher ein kühler Stahlgrund u
 | Sass | `exporte/_firestrike.scss` | `$fs-glut`, `$fs-glut-dunkel`, `$fs-groesse-gross`, Maps `$fs-hell`, `$fs-dunkel`, `$fs-groessen` und `$fs-abstaende` |
 | WordPress | `exporte/wordpress/firestrike.json`, `exporte/wordpress/farben.css` | Palette, Schriften, Größen und Abstände für theme.json, dunkles Thema für style.css |
 | Avalonia | `exporte/avalonia/Firestrike.axaml` | `Fs.Grund`, `Fs.Grund.Color` …, `Fs.Groesse.Gross`, `Fs.Abstand.30` … |
+| Android | `exporte/android/values/firestrike.xml` | Ressourcen `fs_hell_glut`, `fs_dunkel_glut` …, `fs_radius`, `fs_schrift_sans`, `fs_groesse_gross` (sp), `fs_abstand_30` (dp), `fs_zeilenhoehe_text`, `fs_staerke_ueberschrift` |
+| Android-Startsymbol | `exporte/android/symbol/` | adaptives Symbol `@mipmap/fs_symbol` aus Grund, Vordergrund und einfarbiger Fassung (Android 13), als Vektor |
 | WinUI 3 | `exporte/winui/Firestrike.xaml` | `FsGrundBrush`, `FsGrundColor` …, Akzentreihe `SystemAccentColor` bis `SystemAccentColorDark3`, Wörterbuch `HighContrast`, `FsGroesseGross` … |
 | Anmeldeseite (PatternFly) | `exporte/anmeldeseite.css` | eigenes CSS der Anmeldeseite |
 | Rasterbilder | `exporte/raster/` | Favicon (`favicon.ico` mit 16, 32 und 48 px, `favicon-32.png`), WordPress-Site-Icon (`site-icon-512.png`), Apple-Touch-Icon (`apple-touch-icon-180.png`), Profilbild (`profilbild-400.png`), Windows (`app.ico` mit 16 bis 256 px, `msix/` mit den Größen für MSIX) |
@@ -38,6 +40,8 @@ Schriftgrößen, Abstände und Zeilenhöhen stehen in [docs/masse.md](docs/masse
 Im Web folgt Dunkel der Einstellung des Geräts. `data-theme="light"` oder `data-theme="dark"` am `<html>` legt das Thema fest. Jede Datei nennt im Kopf ihre Quelle und Version. Bitte kopierte Dateien nicht anpassen, sondern bei einer neuen Version ganz ersetzen.
 
 WinUI 3 bekommt zusätzlich eine Akzentreihe aus Glut und Funke. WinUI nimmt im hellen Thema Dark1 für Akzentflächen und Dark2 für Verweise, im dunklen Thema Light2 und Light3; die Prüfung hält jedes dieser Paare bei mindestens 4,5:1 ([docs/kontraste.md](docs/kontraste.md#winui-akzentreihe)). Im Modus Hoher Kontrast zeigt jede Rolle auf eine Systemfarbe, die Akzentreihe bleibt dort die des Systems. Die Datei gehört in App.xaml nach `XamlControlsResources`.
+
+Android bekommt beide Themen in einer Datei: `fs_hell_<rolle>` und `fs_dunkel_<rolle>`. Die App wählt das Thema selbst (Gerät oder eigene Einstellung) und baut daraus ihr Farbschema; dynamische Farben aus dem Hintergrundbild (Material You) ersetzen die Marke nicht. Schriftgrößen stehen in sp, Abstände in dp, mit denselben Zahlen wie die Pixel der anderen Apps. Die Schriften sind die Familien des Systems (`serif`, `sans-serif`, `monospace`). `exporte/android/values/firestrike.xml` gehört nach `app/src/main/res/values/`, der Inhalt von `exporte/android/symbol/` nach `app/src/main/res/`; im Manifest dann `android:icon="@mipmap/fs_symbol"`. Das Startsymbol ist ein adaptives Symbol und braucht minSdk 26 (Android 8.0); Rasterbilder für ältere Geräte gibt es nicht.
 
 ## Ändern
 
@@ -64,11 +68,12 @@ Projekte, die Werte von hier übernehmen, prüfen in ihrer CI, ob ihre Kopie noc
 python3 werkzeuge/marke.py abgleichen DATEI [--format FORMAT] [--streng]
 ```
 
-- Das Format folgt aus der Endung: `.css`, `.scss`, `.axaml` (Avalonia), `.xaml` (WinUI 3) und `.json` (WordPress, `theme.json`). Sonst `--format css`, `scss`, `avalonia`, `winui` oder `wordpress`.
+- Das Format folgt aus der Endung: `.css`, `.scss`, `.axaml` (Avalonia), `.xaml` (WinUI 3), `.json` (WordPress, `theme.json`) und `.xml` (Android-Ressourcen). Sonst `--format css`, `scss`, `avalonia`, `winui`, `wordpress` oder `android`.
 - Verglichen wird jede Rolle in beiden Themen, die die Datei nennt. Dazu kommen Radius, Fokusrahmen, Schriften, Größen, Abstände und Satz, soweit das Format sie trägt. Groß- und Kleinschreibung zählen nicht, `#fff` ist `#FFFFFF`. Verweise wie `var(--fs-glut)`, `$fs-glut`, `{StaticResource Fs.Glut.Color}` oder `{ThemeResource FsGlutColor}` werden aufgelöst.
 - CSS: Hell steht im Grundblock, dunkel unter `@media (prefers-color-scheme: dark)` und unter `[data-theme="dark"]`; `@media not …` kehrt das um. Neben `--fs-<rolle>` zählt auch `--wp--preset--color--<rolle>`, damit auch das `style.css` eines WordPress-Themes prüfbar ist. Escapes im Namen und Zeichenketten lesen sich wie im Browser.
 - Sass: `$fs_glut` ist `$fs-glut`, und `"glut"` als Map-Schlüssel ist `glut`. `$fs-hell` und `$fs-dunkel` müssen als Map stehen; `map.merge()` und Ähnliches lässt sich nicht auswerten und ist ein Fehler.
 - Avalonia und WinUI: Ein Wert außerhalb der Themenwörterbücher gilt in jedem Thema, denn beide suchen dort zuerst. Bei WinUI zählen auch die Akzentreihe und die Systemfarben im Wörterbuch `HighContrast`. Bei Avalonia erben `Light` und `Dark` von `Default`: Ein Wert aus `Default` gilt in jedem Thema, dessen eigenes Wörterbuch ihn nicht setzt, und wird dort mit den Tokens dieses Themas verglichen. Bei WinUI ist `Default` das dunkle Thema. Gezählt wird je Rolle und Thema getrennt, ob Farbe und Pinsel da sind (`FsGlutColor` und `FsGlutBrush`, `Fs.Glut.Color` und `Fs.Glut`), bei WinUI auch im Hohen Kontrast, und ob die Stufen der Akzentreihe in beiden Themen stehen.
+- Android: Gelesen werden Ressourcen, deren Name mit `fs_` beginnt; andere Ressourcen der App stören nicht. Verweise wie `@color/fs_hell_glut` werden aufgelöst. Der Ressourcentyp muss stimmen (`color`, `dimen`, `string`, `integer`, `<item type="dimen">`), sonst ist das ein Fehler, weil die App die Ressource unter ihrem Typ nicht fände. `#AARRGGBB` trägt die Deckkraft vorne. Größen brauchen `sp`, Abstände, Radius und Fokus `dp`.
 - WordPress: Slugs zählen so, wie WordPress sie zur CSS-Variable macht (`Glut` ist `glut`, `flaecheTief` ist `flaeche-tief`), und der letzte Eintrag gewinnt. Verglichen werden auch die Fensterbreiten der fließenden Größen (`settings.typography.fluid`, ohne eigene Angabe `layout.wideSize` oder 1600px) und ein abweichendes `minFontSize`.
 - Jede Abweichung steht mit Rolle, Thema, Soll, Ist und Zeile in der Ausgabe, der Exit-Code ist dann 1. Die alten Glutwerte `#AB5019` und `#D9713C` nennt die Ausgabe überall, wo sie in der Datei stehen; auch das ist ein Fehler.
 - Was fehlt, ist ein Hinweis, mit `--streng` ein Fehler. Unbekannte Namen wie `--fs-orange` sind Hinweise.
@@ -87,7 +92,7 @@ Wo keine Actions laufen, gehört der Schritt in die lokale CI. Dateien ohne eige
 
 ## Lizenz
 
-Code, Tokens, Exporte und Doku stehen unter der [MIT-Lizenz](LICENSE). **Ausgenommen sind Logos, Wortmarke, Symbol und Kacheln** in `logos/` und `kacheln/` und die Rasterbilder daraus in `exporte/raster/`. Für sie gilt [MARKE.md](MARKE.md).
+Code, Tokens, Exporte und Doku stehen unter der [MIT-Lizenz](LICENSE). **Ausgenommen sind Logos, Wortmarke, Symbol und Kacheln** in `logos/` und `kacheln/`, die Rasterbilder daraus in `exporte/raster/` und das Android-Startsymbol in `exporte/android/symbol/`. Für sie gilt [MARKE.md](MARKE.md).
 
 ## Sicherheit
 

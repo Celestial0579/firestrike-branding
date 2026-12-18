@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Firestrike: Feuerstein auf Stahl.
+  Erzeugt aus logos/firestrike-symbol.svg und tokens/firestrike.json (Version 1.3.0) von werkzeuge/marke.py.
+  Nicht von Hand ändern, sondern in https://github.com/Celestial0579/firestrike-branding
+  Marke, nicht MIT: siehe MARKE.md. Braucht minSdk 26 (adaptive Startsymbole).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="18" android:translateY="18"
+        android:scaleX="1.125" android:scaleY="1.125">
+      <group android:translateX="5" android:translateY="9"
+          android:scaleX="1.05" android:scaleY="1.05">
+        <path android:pathData="M11 33 L17 14 L31 10 L39 21 L32 36 L19 39 Z"
+            android:strokeColor="#E8EBE7"
+            android:strokeWidth="3"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M17 14 L26 24 L32 36"
+            android:strokeColor="#E8EBE7"
+            android:strokeWidth="2"
+            android:strokeLineJoin="round"
+            android:fillAlpha="0.55"
+            android:strokeAlpha="0.55" />
+        <path android:pathData="M43 3 l2.08 4.8 l4.8 2.08 l-4.8 2.08 l-2.08 4.8 l-2.08 -4.8 l-4.8 -2.08 l4.8 -2.08 Z"
+            android:fillColor="#E8A33D" />
+      </group>
+    </group>
+</vector>

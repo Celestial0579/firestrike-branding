@@ -1,4 +1,95 @@
 {
+  "android-deckkraft.xml": {
+    "exit": 1,
+    "exit_streng": 1,
+    "befunde": [
+      "abweichung glut dunkel"
+    ]
+  },
+  "android-einheit.xml": {
+    "exit": 1,
+    "exit_streng": 1,
+    "befunde": [
+      "abweichung flaeche hell",
+      "abweichung groesse-klein",
+      "abweichung radius",
+      "abweichung staerke-ueberschrift"
+    ]
+  },
+  "android-nur-farben.xml": {
+    "exit": 0,
+    "exit_streng": 1,
+    "befunde": [
+      "fehlt abstand-10",
+      "fehlt abstand-20",
+      "fehlt abstand-30",
+      "fehlt abstand-40",
+      "fehlt abstand-50",
+      "fehlt abstand-60",
+      "fehlt abstand-70",
+      "fehlt fokus-abstand",
+      "fehlt fokus-staerke",
+      "fehlt groesse-gross",
+      "fehlt groesse-klein",
+      "fehlt groesse-normal",
+      "fehlt groesse-sehr-gross",
+      "fehlt groesse-titel",
+      "fehlt radius",
+      "fehlt schrift-sans",
+      "fehlt schrift-serif",
+      "fehlt staerke-ueberschrift",
+      "fehlt zeilenhoehe-text",
+      "fehlt zeilenhoehe-ueberschrift"
+    ]
+  },
+  "android-passt.xml": {
+    "exit": 0,
+    "exit_streng": 0,
+    "befunde": []
+  },
+  "android-schreibweise.xml": {
+    "exit": 0,
+    "exit_streng": 0,
+    "befunde": []
+  },
+  "android-typ-falsch.xml": {
+    "exit": 1,
+    "exit_streng": 1,
+    "befunde": [
+      "fehlt glut hell",
+      "fehlt staerke-ueberschrift",
+      "unlesbar fs_hell_glut",
+      "unlesbar fs_staerke_ueberschrift"
+    ]
+  },
+  "android-verschachtelt.xml": {
+    "exit": 0,
+    "exit_streng": 0,
+    "befunde": []
+  },
+  "android-verweis.xml": {
+    "exit": 1,
+    "exit_streng": 1,
+    "befunde": [
+      "abweichung fokus dunkel"
+    ]
+  },
+  "android-weicht-ab.xml": {
+    "exit": 1,
+    "exit_streng": 1,
+    "befunde": [
+      "abweichung abstand-30",
+      "abweichung fokus hell",
+      "abweichung glut hell",
+      "abweichung groesse-normal",
+      "abweichung radius",
+      "abweichung schrift-sans",
+      "abweichung staerke-ueberschrift",
+      "alte-glut #AB5019",
+      "fehlt text-leise dunkel",
+      "unbekannt fs_orange"
+    ]
+  },
   "avalonia-deckkraft.axaml": {
     "exit": 1,
     "exit_streng": 1,
@@ -400,6 +491,18 @@
       "abweichung glut hell",
       "abweichung glut hell"
     ]
+  },
+  "unbrauchbar-android-doctype.xml": {
+    "exit": 2,
+    "exit_streng": 2,
+    "befunde": null,
+    "grund": "DOCTYPE und ENTITY sind in Android-Ressourcen nicht erlaubt"
+  },
+  "unbrauchbar-android-wurzel.xml": {
+    "exit": 2,
+    "exit_streng": 2,
+    "befunde": null,
+    "grund": "brauchen <resources> als Wurzel"
   },
   "unbrauchbar-doctype.axaml": {
     "exit": 2,
