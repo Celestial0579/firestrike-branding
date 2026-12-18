@@ -63,21 +63,31 @@ class AndroidSymbol(unittest.TestCase):
                 self.assertLessEqual(abstand, 33, f"Punkt {x},{y} liegt {abstand:.1f} dp von der Mitte")
         self.assertGreater(anzahl, 10)
 
-    def test_unbekanntes_im_symbol_bricht_ab(self):
+    def erzeugen_mit(self, alt: str, neu: str) -> str:
         with tempfile.TemporaryDirectory() as tmp:
             kopie = Path(tmp) / "marke"
             shutil.copytree(WURZEL, kopie, ignore=shutil.ignore_patterns(".git", "__pycache__"))
             symbol = kopie / "logos/firestrike-symbol.svg"
             text = symbol.read_text(encoding="utf-8")
-            symbol.write_text(text.replace("</g>", '<circle cx="5" cy="5" r="2" fill="#E8A33D"/></g>'),
-                              encoding="utf-8")
+            self.assertEqual(text.count(alt), 1, alt)
+            symbol.write_text(text.replace(alt, neu), encoding="utf-8")
             lauf = subprocess.run([sys.executable, "-I", str(kopie / "werkzeuge" / "marke.py"), "erzeugen"],
                                   capture_output=True, text=True, timeout=300)
         ausgabe = lauf.stdout + lauf.stderr
         self.assertNotIn("Traceback", ausgabe)
         self.assertEqual(lauf.returncode, 1, ausgabe)
-        self.assertIn("<circle> in <g>", ausgabe)
         self.assertIn("Android-Export", ausgabe)
+        return ausgabe
+
+    def test_unbekanntes_im_symbol_bricht_ab(self):
+        faelle = (
+            ("</g>", '<circle cx="5" cy="5" r="2" fill="#E8A33D"/></g>', "<circle> in <g>"),
+            ('rx="14"', 'rx="14" stroke="#E8A33D"', "Fläche mit ['stroke']"),
+            ('role="img"', 'role="img" style="opacity:.5"', "<svg> mit ['style']"),
+        )
+        for alt, neu, meldung in faelle:
+            with self.subTest(meldung=meldung):
+                self.assertIn(meldung, self.erzeugen_mit(alt, neu))
 
 
 if __name__ == "__main__":

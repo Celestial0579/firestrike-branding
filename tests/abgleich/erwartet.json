@@ -6,6 +6,16 @@
       "abweichung glut dunkel"
     ]
   },
+  "android-einheit.xml": {
+    "exit": 1,
+    "exit_streng": 1,
+    "befunde": [
+      "abweichung flaeche hell",
+      "abweichung groesse-klein",
+      "abweichung radius",
+      "abweichung staerke-ueberschrift"
+    ]
+  },
   "android-nur-farben.xml": {
     "exit": 0,
     "exit_streng": 1,
@@ -37,6 +47,11 @@
     "exit_streng": 0,
     "befunde": []
   },
+  "android-schreibweise.xml": {
+    "exit": 0,
+    "exit_streng": 0,
+    "befunde": []
+  },
   "android-typ-falsch.xml": {
     "exit": 1,
     "exit_streng": 1,
@@ -46,6 +61,11 @@
       "unlesbar fs_hell_glut",
       "unlesbar fs_staerke_ueberschrift"
     ]
+  },
+  "android-verschachtelt.xml": {
+    "exit": 0,
+    "exit_streng": 0,
+    "befunde": []
   },
   "android-verweis.xml": {
     "exit": 1,

@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Erzeugt aus logos/firestrike-symbol.svg von werkzeuge/marke.py, nicht von Hand ändern.
-  Marke, nicht MIT: siehe MARKE.md in https://github.com/Celestial0579/firestrike-branding
+  Firestrike: Feuerstein auf Stahl.
+  Erzeugt aus logos/firestrike-symbol.svg und tokens/firestrike.json (Version 1.3.0) von werkzeuge/marke.py.
+  Nicht von Hand ändern, sondern in https://github.com/Celestial0579/firestrike-branding
+  Marke, nicht MIT: siehe MARKE.md. Braucht minSdk 26 (adaptive Startsymbole).
   Im Manifest: android:icon="@mipmap/fs_symbol" und android:roundIcon="@mipmap/fs_symbol".
 -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">

@@ -693,8 +693,12 @@ def symbol_lesen(quelle: str) -> tuple[str, list[tuple[Decimal, Decimal, Decimal
         eltern = stapel[-1] if stapel else None
         stapel.append(name)
         if name == "svg" and eltern is None:
+            if set(attrs) - {"xmlns", "viewBox", "width", "height", "role", "aria-label"}:
+                abbruch(f"<svg> mit {sorted(set(attrs) - {'xmlns', 'viewBox', 'width', 'height', 'role', 'aria-label'})}")
             box.append(attrs.get("viewBox", ""))
         elif name == "rect" and eltern == "svg" and not gruppen:
+            if set(attrs) - {"width", "height", "x", "y", "fill", "rx", "ry"}:
+                abbruch(f"Fläche mit {sorted(set(attrs) - {'width', 'height', 'x', 'y', 'fill', 'rx', 'ry'})}")
             seite = box[0].split()[2:] if box else []
             if [attrs.get("width"), attrs.get("height")] != seite or attrs.get("x", "0") != "0" \
                     or attrs.get("y", "0") != "0" or not FARBE.fullmatch(attrs.get("fill", "")):
@@ -769,8 +773,8 @@ def android_symbol(daten: dict) -> dict[str, str]:
     grund, gruppen = symbol_lesen(SYMBOL)
     faktor = Decimal(ANDROID_SYMBOL_SEITE) / 64
     rand = (Decimal(108) - ANDROID_SYMBOL_SEITE) / 2
-    herkunft = (f"Erzeugt aus {SYMBOL} von werkzeuge/marke.py, nicht von Hand ändern.\n"
-                f"  Marke, nicht MIT: siehe MARKE.md in {REPO}")
+    herkunft = "\n  ".join([*kopf(daten, f"{SYMBOL} und {TOKENS}"),
+                             "Marke, nicht MIT: siehe MARKE.md. Braucht minSdk 26 (adaptive Startsymbole)."])
 
     def vordergrund(einfarbig: bool) -> str:
         innen = [f'    <group android:translateX="{dezimal(rand)}" android:translateY="{dezimal(rand)}"',
@@ -1263,6 +1267,7 @@ def xaml_elemente(text: str, was: str = "XAML") -> list[dict]:
                   and eltern["lokal"] == "ResourceDictionary.ThemeDictionaries")
         thema = schluessel if themen else (eltern["thema"] if eltern else None)
         e = {"lokal": lokal, "schluessel": schluessel, "thema": thema, "zeile": parser.CurrentLineNumber,
+             "tiefe": len(stapel),
              "attrs": {k.rsplit("|", 1)[-1]: v for k, v in attrs.items()}, "text": [], "themenwoerterbuch": themen}
         stapel.append(e)
         elemente.append(e)
@@ -1472,7 +1477,11 @@ def android_lesen(daten: dict, text: str) -> Gelesen:
     elemente = xaml_elemente(text, "Android-Ressourcen")
     if not elemente or elemente[0]["lokal"] != "resources":
         raise Unbrauchbar("Android-Ressourcen brauchen <resources> als Wurzel")
+    # Nur direkte Kinder von <resources> sind Ressourcen; <item> in <style> oder <attr> in <declare-styleable>
+    # tragen zwar einen Namen, sind aber keine.
     for e in elemente[1:]:
+        if e["tiefe"] != 1:
+            continue
         name = e["attrs"].get("name")
         if not name or not name.startswith("fs_"):
             continue
@@ -1509,11 +1518,13 @@ def soll_werte(daten: dict, fmt: str) -> dict[str, tuple[str, str]]:
     form, satz = daten["form"], daten["satz"]
     w: dict[str, tuple[str, str]] = {}
     if fmt == "android":
-        w.update({k: (ohne_px(form[k]) + "dp", "laenge") for k in ("radius", "fokus-staerke", "fokus-abstand")})
         w.update({f"schrift-{k}": (v["android"], "schrift") for k, v in daten["schrift"].items()})
-        w.update({f"groesse-{s['rolle']}": (px(s["wert"]) + "sp", "laenge") for s in daten["groessen"]["stufen"]})
-        w.update({f"abstand-{a['stufe']}": (px(a["wert"]) + "dp", "laenge") for a in daten["abstaende"]})
-        w.update({k: (v, "staerke" if k.startswith("staerke-") else "zahl") for k, v in satz.items()})
+        w.update({k: (ohne_px(form[k]) + "dp", "android-laenge") for k in ("radius", "fokus-staerke", "fokus-abstand")})
+        w.update({f"groesse-{s['rolle']}": (px(s["wert"]) + "sp", "android-laenge")
+                  for s in daten["groessen"]["stufen"]})
+        w.update({f"abstand-{a['stufe']}": (px(a["wert"]) + "dp", "android-laenge") for a in daten["abstaende"]})
+        # <integer> ist eine Zahl, Namen wie semibold kennt Android dort nicht.
+        w.update({k: (v, "zahl") for k, v in satz.items()})
         return w
     if fmt != "wordpress":
         w.update({k: (form[k], "laenge") for k in ("radius", "fokus-staerke", "fokus-abstand")})
@@ -1544,6 +1555,29 @@ def soll_farben(daten: dict, fmt: str) -> list[tuple[str, str]]:
     if fmt == "wordpress":
         return [(f["rolle"], "hell") for f in daten["farben"] if not f["hell"].startswith("=")]
     return [(f["rolle"], t) for t in THEMEN for f in daten["farben"]]
+
+
+def android_farbe(wert: str) -> str | None:
+    """Android-Schreibweisen #RGB, #ARGB, #RRGGBB und #AARRGGBB (Deckkraft vorne), keine Farbnamen."""
+    m = re.fullmatch(r"#([0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})", wert.strip())
+    if not m:
+        return None
+    h = m.group(1).upper()
+    if len(h) in (3, 4):
+        h = "".join(c * 2 for c in h)
+    if len(h) == 8:
+        if h[:2] != "FF":
+            return None
+        h = h[2:]
+    return "#" + h
+
+
+def android_laenge(wert: str) -> tuple[Decimal, str] | None:
+    """Zahl und Einheit einer Android-Dimension; dip ist dp. Ohne Einheit ist es keine Dimension (auch nicht 0)."""
+    m = re.fullmatch(r"(-?\d+(?:\.\d+)?|-?\.\d+)(dp|dip|sp|px|pt|in|mm)", "".join(wert.split()).lower())
+    if not m:
+        return None
+    return Decimal(m.group(1)), "dp" if m.group(2) == "dip" else m.group(2)
 
 
 def farbe_normal(wert: str, xaml: bool) -> str | None:
@@ -1580,6 +1614,8 @@ def gleich(soll: str, ist: str, art: str, xaml: bool) -> bool:
             return rem(m.group(1)), rem(m.group(2)), rem(m.group(3) or "14px")
         a, b = teile(soll), teile(ist)
         return a is not None and a == b
+    if art == "android-laenge":
+        return android_laenge(ist) is not None and android_laenge(ist) == android_laenge(soll)
     if art == "farbe":
         return farbe_normal(ist, xaml) is not None and farbe_normal(ist, xaml) == farbe_normal(soll, xaml)
     if art == "staerke":
@@ -1645,7 +1681,7 @@ def abgleich(daten: dict, pfad: Path, fmt: str | None) -> tuple[str, list[Befund
         wo = f" (Zeile {e.zeile})" if e.zeile else ""
         if e.thema:
             soll, ist = wert[e.thema][e.name], aufloesen(e)
-            if farbe_normal(ist, vorne) != soll:
+            if (android_farbe(ist) if fmt == "android" else farbe_normal(ist, vorne)) != soll:
                 zusatz = f" = {ist}" if e.verweis else ""
                 befunde.append(Befund("abweichung", e.name, e.thema,
                                       f"Abweichung: {e.name}, {e.thema}: Soll {soll}, Ist {e.ist}{zusatz}{wo}"))
